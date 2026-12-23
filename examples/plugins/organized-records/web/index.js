@@ -1,14 +1,14 @@
-// 番剧卡片上的「删除」按钮：确认后经插件路由删除番剧，并清理整理记录。
+// 番剧编辑弹窗「删除与记录」标签页：二次确认后经插件路由删除番剧，并清理整理记录。
 const ELEMENT = 'ab-plugin-organized-records';
 
 const TEXT = {
   'zh-CN': {
-    remove: '删除',
-    title: '删除番剧与整理记录？',
-    warning: '将删除这条规则及其对应的整理记录。此操作无法撤销。',
-    deleteFiles: '同时删除种子和已下载文件',
-    fileWarning:
-      '注意：同一保存目录下其它规则的种子和文件也会被删除，但其它规则的整理记录不会一并清理。',
+    title: '删除番剧与整理记录',
+    loading: '正在读取番剧信息…',
+    warning:
+      '将删除这条规则、它的种子和已下载文件，以及对应的整理记录。此操作无法撤销。',
+    remove: '删除番剧与整理记录',
+    confirmHint: '确定要执行删除吗？',
     cancel: '取消',
     confirm: '确认删除',
     deleting: '删除中…',
@@ -17,14 +17,14 @@ const TEXT = {
     loadFailed: '无法读取番剧信息',
   },
   'en-US': {
-    remove: 'Delete',
-    title: 'Delete bangumi and records?',
-    warning: 'This deletes the rule and its organized records. This cannot be undone.',
-    deleteFiles: 'Also delete torrents and downloaded files',
-    fileWarning:
-      'Warning: torrents and files of other rules in the same save folder will also be deleted, while their organized records will remain.',
+    title: 'Delete bangumi and records',
+    loading: 'Loading bangumi info…',
+    warning:
+      'This deletes the rule, its torrents and downloaded files, and its organized records. This cannot be undone.',
+    remove: 'Delete bangumi and records',
+    confirmHint: 'Are you sure you want to delete?',
     cancel: 'Cancel',
-    confirm: 'Delete',
+    confirm: 'Confirm delete',
     deleting: 'Deleting…',
     done: (n) => `Deleted, ${n} organized record(s) removed`,
     failed: 'Delete failed',
@@ -34,48 +34,60 @@ const TEXT = {
 
 const TEMPLATE = `
   <style>
+    :host { display: block; }
+    .panel {
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 14px; border: 1px solid var(--ab-color-border);
+      border-radius: var(--ab-radius-md); background: var(--ab-color-surface-2);
+      color: var(--ab-color-text); font-family: var(--ab-font-family);
+      text-align: left;
+    }
+    h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ab-color-text); }
+    p { margin: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+    .name {
+      padding: 8px 10px; border-radius: var(--ab-radius-sm);
+      background: var(--ab-color-surface); font-size: 13px; font-weight: 600;
+    }
+    .warning { color: var(--ab-color-text-secondary); }
+    .actions {
+      display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: flex-end; gap: 8px; padding-top: 4px;
+    }
+    .confirm-hint {
+      margin-right: auto; font-size: 12px; font-weight: 500;
+      color: var(--ab-color-danger);
+    }
     button {
-      padding: 4px 10px; border: 1px solid var(--ab-color-border);
-      border-radius: var(--ab-radius-sm); background: var(--ab-color-surface);
-      color: var(--ab-color-text); font: inherit; font-size: 12px; cursor: pointer;
-    }
-    button:focus-visible { outline: 2px solid var(--ab-color-primary); outline-offset: 2px; }
-    button:disabled { opacity: 0.6; cursor: default; }
-    .danger { color: var(--ab-color-danger); border-color: var(--ab-color-danger); }
-    dialog {
-      box-sizing: border-box; width: min(400px, calc(100vw - 32px)); padding: 20px;
-      border: 1px solid var(--ab-color-border); border-radius: var(--ab-radius-md);
+      box-sizing: border-box;
+      display: inline-flex; align-items: center; justify-content: center;
+      height: 30px; padding: 0 12px;
+      border: 1px solid var(--ab-color-border); border-radius: var(--ab-radius-sm);
       background: var(--ab-color-surface); color: var(--ab-color-text);
-      font-family: var(--ab-font-family); text-align: left;
+      font-family: inherit; font-size: 13px; font-weight: 500;
+      white-space: nowrap; cursor: pointer;
+      transition: background-color var(--ab-transition-fast), color var(--ab-transition-fast), border-color var(--ab-transition-fast);
     }
-    dialog::backdrop { background: rgb(0 0 0 / 50%); }
-    h2 { margin: 0 0 12px; font-size: 16px; }
-    p { margin: 0 0 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-    .name { font-weight: 600; }
-    .option {
-      display: flex; align-items: center; gap: 8px;
-      margin: 0 0 8px; font-size: 13px; cursor: pointer; user-select: none;
-    }
-    .option input { margin: 0; accent-color: var(--ab-color-danger); cursor: pointer; }
-    .option input:disabled { cursor: default; }
-    .file-warning { color: var(--ab-color-danger); font-size: 12px; }
-    .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    button:hover:not(:disabled) { background: var(--ab-color-surface-hover); }
+    button:focus-visible { outline: 2px solid var(--ab-color-primary); outline-offset: 2px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .danger { color: var(--ab-color-danger); border-color: var(--ab-color-danger); }
+    .danger:hover:not(:disabled) { background: var(--ab-color-danger); color: #fff; }
+    .danger:focus-visible { outline-color: var(--ab-color-danger); }
+    .danger-solid { background: var(--ab-color-danger); border-color: var(--ab-color-danger); color: #fff; }
+    .danger-solid:hover:not(:disabled) { filter: brightness(0.92); background: var(--ab-color-danger); }
+    [hidden] { display: none !important; }
   </style>
-  <button type="button" class="open danger"></button>
-  <dialog aria-labelledby="title">
-    <h2 id="title"></h2>
+  <div class="panel">
+    <h3 class="title"></h3>
     <p class="name"></p>
     <p class="warning"></p>
-    <label class="option">
-      <input type="checkbox" class="delete-files" />
-      <span class="delete-files-label"></span>
-    </label>
-    <p class="file-warning" hidden></p>
     <div class="actions">
-      <button type="button" class="cancel" autofocus></button>
-      <button type="button" class="confirm danger"></button>
+      <button type="button" class="remove danger"></button>
+      <span class="confirm-hint" hidden></span>
+      <button type="button" class="cancel" hidden></button>
+      <button type="button" class="confirm danger-solid" hidden></button>
     </div>
-  </dialog>
+  </div>
 `;
 
 class OrganizedRecordsDelete extends HTMLElement {
@@ -84,36 +96,31 @@ class OrganizedRecordsDelete extends HTMLElement {
     this.locale = this.host.i18n.locale;
     this.text = TEXT[this.locale] ?? TEXT['en-US'];
     this.busy = false;
+    this.confirming = false;
     this.reloadTimer = null;
+
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
     root.innerHTML = TEMPLATE;
     const find = (selector) => root.querySelector(selector);
-    this.openButton = find('.open');
-    this.dialog = find('dialog');
     this.nameLine = find('.name');
-    this.deleteFilesInput = find('.delete-files');
-    this.fileWarning = find('.file-warning');
+    this.removeButton = find('.remove');
+    this.confirmHint = find('.confirm-hint');
     this.cancelButton = find('.cancel');
     this.confirmButton = find('.confirm');
 
-    this.openButton.textContent = this.text.remove;
-    find('h2').textContent = this.text.title;
+    find('.title').textContent = this.text.title;
+    this.nameLine.textContent = this.text.loading;
     find('.warning').textContent = this.text.warning;
-    find('.delete-files-label').textContent = this.text.deleteFiles;
-    this.fileWarning.textContent = this.text.fileWarning;
+    this.removeButton.textContent = this.text.remove;
+    this.confirmHint.textContent = this.text.confirmHint;
     this.cancelButton.textContent = this.text.cancel;
     this.confirmButton.textContent = this.text.confirm;
 
-    this.openButton.addEventListener('click', () => this.ask());
-    this.deleteFilesInput.addEventListener('change', () => {
-      this.fileWarning.hidden = !this.deleteFilesInput.checked;
-    });
-    this.cancelButton.addEventListener('click', () => this.dialog.close());
+    this.removeButton.addEventListener('click', () => this.setConfirming(true));
+    this.cancelButton.addEventListener('click', () => this.setConfirming(false));
     this.confirmButton.addEventListener('click', () => this.confirmDelete());
-    // 删除进行中不允许按 Esc 关闭
-    this.dialog.addEventListener('cancel', (event) => {
-      if (this.busy) event.preventDefault();
-    });
+
+    this.loadBangumi();
   }
 
   disconnectedCallback() {
@@ -124,12 +131,10 @@ class OrganizedRecordsDelete extends HTMLElement {
     }
   }
 
-  async ask() {
-    // 一张卡片可能合并了多条规则，确认框写明实际要删的是哪一条
+  async loadBangumi() {
     const session = this.session;
-    this.openButton.disabled = true;
+    const id = this.context.bangumiId;
     try {
-      const id = this.context.bangumiId;
       const rule = await this.host.api.get(`/api/v1/bangumi/get/${id}`);
       if (!this.isConnected || this.session !== session) return;
       this.nameLine.textContent = [
@@ -140,34 +145,34 @@ class OrganizedRecordsDelete extends HTMLElement {
       ]
         .filter(Boolean)
         .join(' · ');
-      this.deleteFilesInput.checked = false;
-      this.fileWarning.hidden = true;
-      this.dialog.showModal();
     } catch {
-      if (this.isConnected && this.session === session) {
-        this.host.toast(this.text.loadFailed, 'error');
-      }
-    } finally {
-      if (this.isConnected && this.session === session) {
-        this.openButton.disabled = false;
-      }
+      if (!this.isConnected || this.session !== session) return;
+      this.nameLine.textContent = `ID ${id}`;
+      this.host.toast(this.text.loadFailed, 'error');
     }
+  }
+
+  setConfirming(confirming) {
+    if (this.busy) return;
+    this.confirming = confirming;
+    this.removeButton.hidden = confirming;
+    this.confirmHint.hidden = !confirming;
+    this.cancelButton.hidden = !confirming;
+    this.confirmButton.hidden = !confirming;
+    if (confirming) this.cancelButton.focus();
   }
 
   async confirmDelete() {
     if (this.busy) return;
     const session = this.session;
-    const deleteFiles = Boolean(this.deleteFilesInput.checked);
     this.setBusy(true);
     try {
       const result = await this.host.api.delete(
-        `bangumi/${this.context.bangumiId}?file=${deleteFiles ? 'true' : 'false'}`
+        `bangumi/${this.context.bangumiId}?file=true`
       );
       const deleted = result?.deleted_records ?? 0;
       this.host.toast(this.text.done(deleted), 'info');
       if (!this.isConnected || this.session !== session) return;
-      this.dialog.close();
-      this.openButton.disabled = true;
       // 宿主没有让插件刷新番剧列表的接口，等提示显示后刷新页面
       this.reloadTimer = setTimeout(() => {
         this.reloadTimer = null;
@@ -192,7 +197,7 @@ class OrganizedRecordsDelete extends HTMLElement {
 
   setBusy(busy) {
     this.busy = busy;
-    this.deleteFilesInput.disabled = busy;
+    this.removeButton.disabled = busy;
     this.cancelButton.disabled = busy;
     this.confirmButton.disabled = busy;
     this.confirmButton.textContent = busy
