@@ -219,6 +219,7 @@ dist-ssr
 # test file
 test.*
 !webui/e2e/fixtures/test.ts
+/examples/plugins/*/tests/
 
 # local config
 /backend/config/
