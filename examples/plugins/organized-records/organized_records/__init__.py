@@ -11,11 +11,13 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
-from ab_sdk import Plugin, secret_field, subscribe
+from ab_sdk import Plugin, points, provider, secret_field, subscribe
 from ab_sdk.events import OrganizedFile, TorrentOrganized
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 DEFAULT_API_BASE_URL = "http://127.0.0.1:7892/api/v1"
+DELETE_TIMEOUT = 60
 _SEASON_DIR_RE = re.compile(r"Season [0-9]+")
 _TRAILING_YEAR_RE = re.compile(r"\s*\([0-9]{4}\)$")
 _WINDOWS_PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
@@ -25,7 +27,7 @@ class Options(BaseModel):
     api_base_url: str = Field(
         DEFAULT_API_BASE_URL,
         title="AutoBangumi API 地址",
-        description=f"http://127.0.0.1:7892/api/v1 默认即可",
+        description="http://127.0.0.1:7892/api/v1 默认即可",
     )
     api_token: str = secret_field(
         ...,
@@ -228,6 +230,60 @@ class OrganizedRecords(Plugin[Options]):
                 rows,
             )
             return cursor.rowcount
+
+    def delete_records(self, bangumi_id: int) -> int:
+        """删除番剧的全部整理记录，返回删除行数。"""
+        self._ensure_initialized()
+        with closing(self.connect()) as db, db:
+            return db.execute(
+                "DELETE FROM organized_files WHERE bangumi_id = ?", (bangumi_id,)
+            ).rowcount
+
+    async def delete_host_bangumi(self, bangumi_id: int, file: bool) -> None:
+        """调用宿主 ``DELETE /bangumi/delete/{bangumi_id}``，失败时抛 HTTPException。"""
+        try:
+            async with (
+                self.client_factory(
+                    base_url=f"{self.config.api_base_url}/",
+                    headers={"Authorization": f"Bearer {self.config.api_token}"},
+                    timeout=DELETE_TIMEOUT,
+                    follow_redirects=False,
+                    trust_env=False,
+                ) as client,
+            ):
+                resp = await client.delete(
+                    f"bangumi/delete/{bangumi_id}",
+                    params={"file": "true" if file else "false"},
+                )
+        except (httpx2.HTTPError, httpx2.InvalidURL, TimeoutError) as exc:
+            self.ctx.log.warning(
+                "番剧 ID=%s：删除请求失败（%s）", bangumi_id, type(exc).__name__
+            )
+            raise HTTPException(502, f"AutoBangumi API: {type(exc).__name__}") from exc
+        # 406：宿主中已没有该番剧（例如上次删除后清理记录失败），继续清理记录
+        if resp.status_code in (200, 406):
+            return
+        self.ctx.log.warning(
+            "番剧 ID=%s：删除失败（HTTP %s）", bangumi_id, resp.status_code
+        )
+        # 统一回 502：把令牌失效的 401 原样透传会让 WebUI 退出登录
+        raise HTTPException(502, f"AutoBangumi API: HTTP {resp.status_code}")
+
+    @provider(points.API_ROUTER, id="api")
+    def api_router(self) -> APIRouter:
+        router = APIRouter()
+
+        @router.delete("/bangumi/{bangumi_id}")
+        async def delete_bangumi(bangumi_id: int, file: bool = False) -> dict[str, int]:
+            # 先删番剧再清理记录：宿主删除失败时记录原样保留
+            await self.delete_host_bangumi(bangumi_id, file)
+            deleted = await asyncio.to_thread(self.delete_records, bangumi_id)
+            self.ctx.log.info(
+                "番剧 ID=%s：已删除，清理 %d 条整理记录", bangumi_id, deleted
+            )
+            return {"deleted_records": deleted}
+
+        return router
 
     @subscribe(TorrentOrganized.kind, timeout=30)
     async def on_organized(self, event: TorrentOrganized) -> None:

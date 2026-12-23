@@ -32,7 +32,7 @@ AutoBangumi 4.0 插件。收到 `torrent.organized` 事件后，把正片和字�
 | `rss_id` | `INTEGER` | 匹配到的 RSS 订阅 ID，未取得时为 `NULL` |
 | `torrent_hash` | `TEXT` | 种子哈希 |
 | `downloader_id` | `TEXT` | 下载器实例 ID |
-| `status` | `INTEGER` | `0` 待处理（默认），`1` 已完成 |
+| `status` | `INTEGER` | `0` 待处理（默认），`1` 已完成，`2` 预留给外部消费方（表约束允许 `0`、`1`、`2`） |
 | `created_at` | `DATETIME` | 首次入库时间（UTC `CURRENT_TIMESTAMP`） |
 | `updated_at` | `DATETIME` | 更新时间（初始同 `created_at`，由外部消费方更新） |
 
@@ -57,7 +57,7 @@ WHERE file_path = ?;
 从 AutoBangumi 上游 Release 获取 `autobangumi_sdk-0.6.0-py3-none-any.whl` 并安装（不从 PyPI 安装），在插件目录执行：
 
 ```bash
-cd plugins/organized-records
+cd examples/plugins/organized-records
 ab-plugin validate .
 python -m pytest
 ab-plugin pack .
